@@ -4228,6 +4228,30 @@ class TestCSEPass(unittest.TestCase):
             1 for n in gm.graph.nodes if n.op == "call_function" and n.target == target
         )
 
+    def test_scalar_types_are_not_equal(self):
+        """Scalar type differences must remain part of a CSE signature."""
+        cse = CSEPass()
+        self.assertNotEqual(cse._make_hashable(2), cse._make_hashable(2.0))
+        self.assertNotEqual(cse._make_hashable(2), cse._make_hashable(True))
+        self.assertEqual(cse._make_hashable(2), cse._make_hashable(2))
+
+    def test_signed_zero_is_not_equal(self):
+        """Signed zero differences must remain part of a CSE signature."""
+        cse = CSEPass()
+        self.assertNotEqual(cse._make_hashable(0.0), cse._make_hashable(-0.0))
+        self.assertEqual(cse._make_hashable(0.0), cse._make_hashable(0.0))
+
+    def test_clamp_scalars_of_different_types_are_not_merged(self):
+        class M(torch.nn.Module):
+            def forward(self, x):
+                return x.clamp(0, 9), x.clamp(0.0, 9.0)
+
+        gm = self._to_edge_gm(M(), (torch.tensor([-1, 2, 10]),))
+        target = exir_ops.edge.aten.clamp.default
+        self.assertEqual(self._count_ops(gm, target), 2)
+        result = CSEPass()(gm)
+        self.assertEqual(self._count_ops(result.graph_module, target), 2)
+
     def test_duplicate_unary_ops_deduplicated(self):
         """Two identical neg(x) ops should be merged into one."""
 
